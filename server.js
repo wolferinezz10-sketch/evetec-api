@@ -6,6 +6,7 @@ const crypto = require("crypto");
 const { Pool } = require("pg");
 const { DeviceConfigStore, writeJsonAtomic, configError } = require("./device-config-store");
 const { panelMobileHtml } = require("./panel-mobile");
+const vendingV2 = require("./vending-v2");
 
 const app = express();
 
@@ -1029,7 +1030,9 @@ async function iniciarPersistencia() {
       if (!devices[id] && ["basic", "gachapon", "premium", "arcade", "vending"].includes(payload.tipo)) devices[id] = nuevoDevice(payload.tipo);
       const d = asegurarDevice(id);
       const field = campoConfiguracion(d);
-      if (payload[field] && typeof payload[field] === "object") d[field] = payload[field];
+      // Stock and image revisions also change outside the general settings form.
+      if (payload[field] && typeof payload[field] === "object" && (d.tipo !== "vending" ||
+          Number(payload[field].version || 0) > Number(d[field]?.version || 0))) d[field] = payload[field];
       for (const key of ["activo", "modoMantenimiento"]) if (typeof payload[key] === "boolean") d[key] = payload[key];
       d.configRevision = Number(row.revision);
     }
@@ -3714,7 +3717,8 @@ app.get("/admin/vending", (req, res) => {
     </article>`).join("");
   res.send(`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>EVETEC | Expendedora</title><style>
     :root{color-scheme:dark;--bg:#06111f;--panel:#102033;--line:#294158;--text:#f5f8fc;--muted:#91a4b7;--blue:#28c7e2;--green:#43dc90;--danger:#ff6678}*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 80% 0,#153854,transparent 35%),var(--bg);color:var(--text);font:15px Segoe UI,Arial,sans-serif}main{width:min(1240px,calc(100% - 28px));margin:auto;padding:28px 0 60px}header{display:flex;justify-content:space-between;gap:20px;align-items:center;margin-bottom:18px}.brand{letter-spacing:.2em;color:var(--blue);font-weight:900}h1{margin:5px 0}h2{margin:0 0 8px}.muted{color:var(--muted)}nav{display:flex;gap:9px;flex-wrap:wrap;margin:18px 0}.tab,.button,.secondary,.danger{display:inline-flex;align-items:center;justify-content:center;padding:11px 15px;border-radius:10px;border:1px solid var(--line);background:#142a40;color:var(--text);text-decoration:none;font-weight:800;cursor:pointer}.active,.button{background:var(--blue);color:#021319;border-color:transparent}.danger{background:#481d29;color:#ffb8c1;border-color:#7c3040}.status,.pill{padding:9px 13px;border-radius:999px;background:${d.online ? "#123d2d" : "#42202a"};color:${d.online ? "#85f2b9" : "#ffb4bd"};font-weight:800}.pill{display:inline-flex;background:#172d42;color:var(--muted)}.pill.ok{background:#123d2d;color:#85f2b9}.pill.wait{background:#493b18;color:#ffe59a}.billing{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(280px,.65fr);gap:16px;background:linear-gradient(135deg,#10263b,#0c1928);border:1px solid #31516c;padding:20px;border-radius:18px;margin-bottom:18px}.billing-fields{display:grid;grid-template-columns:1.2fr .55fr .55fr;gap:10px;margin:16px 0}.billing label{display:grid;gap:5px;color:var(--muted);font-size:12px}.billing-actions{display:flex;gap:9px;flex-wrap:wrap}.account-data{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;margin:14px 0}.account-data span{color:var(--muted)}.qr-panel{display:grid;justify-items:center;align-content:center;gap:10px;min-height:240px;padding:15px;background:#071624;border:1px solid var(--line);border-radius:14px;text-align:center}.qr-panel canvas{width:190px;height:190px;background:white;border:10px solid white;border-radius:8px;image-rendering:pixelated}.qr-link{width:100%;font-size:11px}.toolbar{display:grid;grid-template-columns:1fr auto;gap:12px;background:var(--panel);border:1px solid var(--line);padding:16px;border-radius:16px;margin-bottom:16px}input{width:100%;padding:10px;background:#071624;color:var(--text);border:1px solid var(--line);border-radius:9px;font:inherit}input[type=color],input[type=checkbox]{width:auto}.levels{display:grid;gap:12px}.level{display:grid;grid-template-columns:repeat(8,1fr);gap:10px}.level.featured{grid-template-columns:repeat(4,1fr)}.product{min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:15px;overflow:hidden}.preview{height:105px;display:grid;place-items:center;overflow:hidden;background:linear-gradient(145deg,var(--accent),#071624);font-size:30px}.preview img{width:100%;height:100%;object-fit:cover}.fields{padding:11px;display:grid;gap:8px}.fields label{display:grid;gap:4px;color:var(--muted);font-size:11px}.row{display:grid;grid-template-columns:1fr 1.4fr;gap:7px}.check{display:flex!important;align-items:center;gap:7px}.upload-status{min-height:16px;color:var(--muted);font-size:10px}.upload-status.ok{color:var(--green)}.upload-status.error{color:#ff9da8}.save{position:sticky;bottom:12px;display:flex;justify-content:flex-end;margin-top:18px}.button{border:0;font-size:16px}@media(max-width:1050px){.level,.level.featured{grid-template-columns:repeat(4,1fr)}}@media(max-width:760px){.billing{grid-template-columns:1fr}.billing-fields{grid-template-columns:1fr 1fr}.billing-fields label:first-child{grid-column:1/-1}}@media(max-width:650px){.level,.level.featured{grid-template-columns:repeat(2,1fr)}header{align-items:flex-start;flex-direction:column}}
-  </style></head><body>${editorImagenVendingHtml()}<main><header><div><div class="brand">EVETEC</div><h1>${escaparHtml(cfg.nombre)}</h1><div class="muted">${escaparHtml(id)} · catálogo v${Number(cfg.version)}</div></div><span class="status">${d.online ? "Tableta online" : "Tableta offline"}</span></header>
+  </style></head><body>${editorImagenVendingHtml()}<main><header><div><div class="brand">EVETEC</div><h1>${escaparHtml(cfg.nombre)}</h1><div class="muted">${escaparHtml(id)} · catálogo v${Number(cfg.version)}</div></div><span class="status" id="vm-badge" aria-live="polite">${d.online ? "Tableta online" : "Tableta offline"}</span></header>
+  ${vendingV2.panel(id)}
   <nav><a class="tab active" href="/admin/vending?device=${encodeURIComponent(id)}">Productos y precios</a><a class="tab" href="#cuenta-cobro">Vincular cobro</a><a class="tab" href="/admin?device=${encodeURIComponent(PROTOTYPE_DEVICE_ID)}">Cobros y módulos</a><a class="tab" href="/admin?device=${encodeURIComponent(PROTOTYPE_DEVICE_ID)}#client-account-form">Accesos de clientes</a><a class="tab" href="/logout">Salir</a></nav>
   <section class="billing" id="cuenta-cobro">
     <div>
@@ -4989,6 +4993,7 @@ app.get("/health", (req, res) => {
   res.json({
     ok: true,
     server: "DUAL_TIMERS_PREMIUM_BASIC",
+    vendingProtocol: 2,
     publicBaseUrl: PUBLIC_BASE_URL,
     redirectUri: REDIRECT_URI,
     mpClientId: Boolean(MP_CLIENT_ID),
@@ -5018,7 +5023,7 @@ setInterval(() => {
       continue;
     }
 
-    d.online = ahora - new Date(d.ultimaConexion).getTime() < 20000;
+    d.online = d.tipo === "vending" ? vendingV2.online(d, ahora) : ahora - new Date(d.ultimaConexion).getTime() < 20000;
   }
 }, 5000);
 
@@ -5052,17 +5057,33 @@ startServer().catch(err => {
 // EXPENDEDORA EVETEC - AISLADA DE LOS MODULOS EXISTENTES
 // =====================================================
 
+app.get("/admin/vending/:deviceId/status", (req, res) => {
+  const d = devices[req.params.deviceId.toUpperCase()];
+  if (d?.tipo !== "vending") return res.sendStatus(404);
+  res.set("Cache-Control", "no-store").json(vendingV2.status(d));
+});
+
+app.get("/vending/presence/:deviceId", requireVendingDevice, (req, res) => {
+  const d = devices[req.params.deviceId.toUpperCase()];
+  if (d?.tipo !== "vending") return res.sendStatus(404);
+  vendingV2.contact(d, req);
+  res.set("Cache-Control", "no-store").status(204).end();
+});
+
 app.get("/vending/config/:deviceId", requireVendingDevice, (req, res) => {
   const deviceId = String(req.params.deviceId || "").trim().toUpperCase();
-  const d = asegurarDevice(deviceId);
-  if (d.tipo !== "vending") return res.status(404).json({ ok: false, error: "vending_not_found" });
-  d.online = true;
-  d.ultimaConexion = new Date().toISOString();
-  guardarDatos();
-  res.set("Cache-Control", "no-store");
+  const d = devices[deviceId];
+  if (d?.tipo !== "vending") return res.status(404).json({ ok: false, error: "vending_not_found" });
+  vendingV2.contact(d, req);
+  res.set("Cache-Control", "private, no-store");
+  const active = estadoOperativo(deviceId).ok;
+  const tag = 'W/"v2-' + deviceId.replace(/[^A-Z0-9_-]/g, "") + "-" +
+    Number(d.configuracionVending.version) + "-" + Number(active) + '"';
+  res.set("ETag",tag);
+  if (req.get("if-none-match") === tag) return res.status(304).end();
   res.json({
     ok: true, deviceId, nombre: d.configuracionVending.nombre,
-    version: d.configuracionVending.version, activo: estadoOperativo(deviceId).ok,
+    version: d.configuracionVending.version, activo: active,
     productos: d.configuracionVending.productos.map(product => ({
       slot: product.slot, productId: product.productId, code: product.codigo,
       name: product.nombre, priceCents: Math.round(Number(product.monto) * 100),
@@ -5078,6 +5099,10 @@ app.post("/vending/create-payment", requireVendingDevice, async (req, res) => {
     const deviceId = String(req.body.device_id || req.body.deviceId || "").trim().toUpperCase();
     const d = asegurarDevice(deviceId);
     if (d.tipo !== "vending") return res.status(404).json({ ok: false, error: "vending_not_found" });
+    vendingV2.contact(d, req);
+    if (d.vendingReview) return res.status(409).json({ ok:false, error:"delivery_review" });
+    if (req.body.catalogVersion != null && Number(req.body.catalogVersion) !== Number(d.configuracionVending.version))
+      return res.status(409).json({ok:false,error:"stale_catalog"});
     const pedido = normalizarPedidoPago({ ...req.body, device_id: deviceId });
     const pago = await crearPagoMercadoPago(pedido);
     const local = pagosCreados[pago.id];
@@ -5100,38 +5125,78 @@ app.get("/vending/payment/:paymentId", requireVendingDevice, async (req, res) =>
   if (!local || local.device_id !== deviceId || local.tipo !== "vending") {
     return res.status(404).json({ ok: false, error: "payment_not_found" });
   }
+  if (devices[deviceId]?.tipo !== "vending") return res.sendStatus(404);
+  vendingV2.contact(devices[deviceId], req);
+  if (local.vendDelivered) return res.json({ ok: true, state: "delivered" });
+  if (local.vendReview) return res.json({ ok: true, state: "review" });
   const state = await buscarEstadoMercadoPago(paymentId);
   const approved = state.estado === "approved" && state.verificado === true && local.verificado === true;
   if (!approved) return res.json({ ok: true, state: state.estado || "pending", detail: state.detalle || "" });
   if (local.vendDelivered) return res.json({ ok: true, state: "delivered" });
-  if (!local.vendAuthorizationPayload || Number(local.vendAuthorizationPayload.exp) <= Date.now()) {
+  if (!local.vendAuthorizationPayload || Number(local.vendAuthorizationPayload.exp) <= Date.now() || !local.vendReceipt) {
     local.vendAuthorizationPayload = { paymentId, deviceId, productId: local.product_id,
       code: local.vend_code, nonce: crypto.randomUUID(), exp: Date.now() + 2 * 60 * 1000 };
     local.vendAuthorization = firmarAutorizacionVending(local.vendAuthorizationPayload);
-    guardarDatos();
+    // Independent one-sale identifier for recording ACKs after network loss.
+    // It never authorizes a pulse and cannot be used to request a new sale.
+    local.vendReceipt ||= crypto.randomUUID();
   }
+  try { await guardarDatosConfirmado(); }
+  catch { return res.status(503).json({ok:false,error:"authorization_store_failed"}); }
   res.json({ ok: true, state: "approved", ...local.vendAuthorizationPayload,
-    authorization: local.vendAuthorization });
+    authorization: local.vendAuthorization, receiptId: local.vendReceipt });
 });
 
-app.post("/vending/delivered", requireVendingDevice, (req, res) => {
+async function persistVend(res, body) {
+  try { await guardarDatosConfirmado(); return res.json(body); }
+  catch { return res.status(503).json({ok:false,error:"pending_storage"}); }
+}
+
+app.post("/admin/vending/:deviceId/resolve", (req, res) => {
+  const id = req.params.deviceId.toUpperCase();
+  const d = devices[id];
+  const paymentId = String(req.body.paymentId || "");
+  const sale = pagosCreados[paymentId];
+  if (!req.is("application/json") || req.get("x-evetec-review") !== "close" ||
+      (req.get("sec-fetch-site") && req.get("sec-fetch-site") !== "same-origin")) return res.sendStatus(403);
+  if (d?.tipo !== "vending" || d.vendingReview?.id !== paymentId ||
+      !sale?.vendReview || sale.device_id !== id) return res.sendStatus(409);
+  sale.vendReviewClosed = new Date().toISOString();
+  delete d.vendingReview;
+  return persistVend(res, {ok:true});
+});
+
+app.post(["/vending/delivered", "/vending/review"], requireVendingDevice, (req, res) => {
   const payload = leerAutorizacionVending(req.body.authorization);
   const paymentId = String(req.body.paymentId || "");
   const deviceId = String(req.body.deviceId || "").trim().toUpperCase();
-  if (!payload || payload.paymentId !== paymentId || payload.deviceId !== deviceId) {
-    return res.status(403).json({ ok: false, error: "invalid_vend_authorization" });
-  }
   const local = pagosCreados[paymentId];
-  if (!local || local.device_id !== deviceId || local.vendAuthorization !== req.body.authorization) {
-    return res.status(409).json({ ok: false, error: "authorization_not_active" });
+  const validAuth = payload && payload.paymentId === paymentId && payload.deviceId === deviceId &&
+    local?.vendAuthorization === req.body.authorization;
+  const validReceipt = local?.vendReceipt && typeof req.body.receiptId === "string" &&
+    comparacionSegura(local.vendReceipt, req.body.receiptId);
+  if (!local || local.tipo !== "vending" || local.device_id !== deviceId || local.verificado !== true ||
+      local.estado !== "approved" || (!validAuth && !validReceipt)) {
+    return res.status(403).json({ok:false,error:"invalid_vend_receipt"});
   }
-  if (local.vendDelivered) return res.json({ ok: true, state: "delivered", alreadyConfirmed: true });
+  const d = devices[deviceId];
+  if (d?.tipo !== "vending") return res.sendStatus(404);
+  vendingV2.contact(d,req);
+  if (local.vendDelivered) return persistVend(res, {ok:true,state:"delivered",alreadyConfirmed:true});
+  if (req.path === "/vending/review") {
+    if (local.vendReviewClosed) return persistVend(res, {ok:true,state:"review_closed"});
+    if (d.vendingReview && d.vendingReview.id !== paymentId) return res.sendStatus(409);
+    if (local.vendReview && d.vendingReview?.id === paymentId) return res.json({ok:true,state:"review"});
+    local.vendReview ||= new Date().toISOString();
+    d.vendingReview = { id:paymentId, code:local.vend_code, date:local.vendReview };
+    return persistVend(res, {ok:true,state:"review"});
+  }
+  if (local.vendReview) return res.sendStatus(409);
   if (req.body.ackFirst !== true || req.body.ackSecond !== true) {
     return res.status(400).json({ ok: false, error: "receiver_ack_required" });
   }
   local.vendDelivered = true;
   local.vendDeliveredAt = new Date().toISOString();
-  const d = asegurarDevice(deviceId);
   const product = d.configuracionVending.productos.find(item => item.productId === local.product_id);
   if (product) {
     product.stock = Math.max(0, Number(product.stock || 0) - 1);
@@ -5139,6 +5204,5 @@ app.post("/vending/delivered", requireVendingDevice, (req, res) => {
     d.configuracionVending.version = Number(d.configuracionVending.version || 0) + 1;
   }
   if (d.registroVentasHabilitado !== false) registrarPagoVerificado(local, local.payment_id);
-  guardarDatos();
-  res.json({ ok: true, state: "delivered" });
+  return persistVend(res, {ok:true,state:"delivered"});
 });
