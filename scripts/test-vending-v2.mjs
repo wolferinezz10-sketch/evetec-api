@@ -75,6 +75,23 @@ try {
   assert.equal(presence.status,204);
   const st=await (await get(pathAdmin+"/status",auth)).json();
   assert(st.online && st.fresh && st.metrics.rx===1 && st.metrics.unknown===undefined);
+  assert.equal(st.metrics.fw,"2.0");
+  assert.equal(st.metrics.flashFree,undefined);
+  assert.equal((await (await get("/health")).json()).vendingPanel,"2.1");
+  const m21={fw:"2.1",flash:1,flashFree:72200,flashTotal:2630400,saved:35,restored:34,
+    missing:1,flashErrors:0,up:180,rx:1,sd:1,images:1,imageBytes:11034,busy:0};
+  const buffered=await get(pathConfig,{...headers,"If-None-Match":etag,"x-evetec-stats":JSON.stringify(m21)});
+  assert.equal(buffered.status,304);
+  const live=async()=> (await (await get(pathAdmin+"/status",auth)).json()).metrics;
+  const fresh=await live();
+  for(const field of Object.keys(m21)) if(field!=="sd") assert.equal(fresh[field],m21[field]);
+  assert.equal(fresh.sd,undefined);
+  await get("/vending/presence/"+id,{...headers,"x-evetec-stats":JSON.stringify({...m21,saved:37,missing:-1,flashFree:99999999})});
+  const invalid=await live();
+  for(const field of ["saved","missing","flashFree"]) assert.equal(invalid[field],undefined);
+  await get("/vending/presence/"+id,{...headers,"x-evetec-stats":JSON.stringify({...m21,flash:0})});
+  assert.equal((await live()).flashFree,undefined);
+  assert(!html.includes("Tarjeta SD") && html.includes("Flash libre · fotos"));
   assert.equal(fs.statSync(file).mtimeMs,initial);
   assert.equal((await post("/vending/delivered",{...payment,receiptId:"wrong"})).status,403);
   assert.equal((await post("/vending/delivered",{...payment,ackSecond:false})).status,400);

@@ -19,12 +19,25 @@ function contact(d, req, now = Date.now()) {
   if (!header || header.length > 512) return;
   let input;
   try { input = JSON.parse(header); } catch { return; }
-  if (!input || input.fw !== "2.0") return;
+  if (!input || !["2.0", "2.1"].includes(input.fw)) return;
   const metrics = { fw: input.fw, seen: d.ultimaConexion };
   for (const k of ["rssi", "up", "heap", "minHeap", "drops", "reason", "sd", "rx",
                    "catalog", "requests", "errors", "images", "bytes", "imageBytes", "pending", "busy"]) {
     const x = input[k];
     if (Number.isSafeInteger(x) && x >= (k === "rssi" ? -128 : 0) && x <= 4294967295) metrics[k] = x;
+  }
+  if (input.fw === "2.1") {
+    delete metrics.sd;
+    const valid = (k, limit) => Number.isSafeInteger(input[k]) && input[k] >= 0 && input[k] <= limit;
+    if (valid("flash",1)) metrics.flash = input.flash;
+    if (input.flash === 1 && valid("flashTotal", 16777216) && input.flashTotal > 0 &&
+        valid("flashFree", input.flashTotal)) {
+      metrics.flashFree = input.flashFree;
+      metrics.flashTotal = input.flashTotal;
+    }
+    for (const k of ["saved","restored","missing","flashErrors"]) {
+      if (valid(k,k === "flashErrors" ? 4294967295 : 36)) metrics[k] = input[k];
+    }
   }
   d.vendingStats = metrics;
 }
@@ -77,9 +90,13 @@ function monitor() {
       el("seen").textContent = "Último contacto: " + date(data.seen);
       el("grid").replaceChildren();
       const current = data.fresh && data.online;
+      const flash = m.fw === "2.1";
+      const available = !current || !flash ? "—" : m.flash === 0 ? "Solo RAM" : size(m.flashFree);
       for (const [label, value] of [
         ["Firmware", m.fw || "Sin informar"], ["Wi-Fi", current && m.rssi ? m.rssi+" dBm" : "—"],
-        ["Receptor WROOM", current ? yes(m.rx) : "—"], ["Tarjeta SD", current ? yes(m.sd) : "—"],
+        ["Receptor WROOM", current ? yes(m.rx) : "—"], ["Flash libre · fotos", available],
+        ...(flash ? [["Fotos guardadas", current && m.saved != null ? m.saved+" / 36" : "—"],
+          ["Pendientes de carga", current ? m.missing ?? "—" : "—"]] : []),
         ["Catálogo P4 / web", (m.catalog || "—")+" / "+data.version], ["Recibido", size(m.bytes)]]) {
         const item = document.createElement("div");
         for (const [tag, text] of [["small",label],["b",value]]) {
@@ -87,14 +104,19 @@ function monitor() {
         }
         el("grid").append(item);
       }
-      el("detail").textContent = (m.fw ? "Muestra: "+date(m.seen)+" · Encendida: "+duration(m.up)+" · Memoria libre / mínima: "+size(m.heap)+" / "+size(m.minHeap)+
+      el("detail").textContent = (flash ? "Flash para fotos (libre / total útil): "+size(m.flashFree)+" / "+size(m.flashTotal)+
+        " · Recuperadas al encender: "+(m.restored ?? "—")+" · Errores de Flash: "+(m.flashErrors ?? "—")+
+        "\nCada posición tiene espacio reservado para reemplazar su foto, incluso con 36 guardadas.\n" : "") +
+        (m.fw ? "Muestra: "+date(m.seen)+" · Encendida: "+duration(m.up)+" · RAM libre / mínima: "+size(m.heap)+" / "+size(m.minHeap)+
         "\nCortes Wi-Fi: "+m.drops+" · Último motivo (ESP): "+m.reason+" · Consultas: "+m.requests+" · Errores: "+m.errors+
-        " · Imágenes: "+m.images+" ("+size(m.imageBytes)+")\n" : "") +
+        " · Fotos descargadas: "+m.images+" ("+size(m.imageBytes)+")\n" : "") +
         data.gaps.map(g=>date(g.from)+" → "+date(g.to)+" ("+g.seconds+" s)").join("\n");
       const warning = !current ? "Sin telemetría reciente. Los valores son de la última muestra disponible." :
         m.busy ? "Compra en curso" : m.pending === 2 ? "Registrando entrega pendiente…" :
         m.pending ? "Equipo bloqueado: revisar la entrega o el registro local." :
-        !m.rx ? "El receptor no respondió. El P4 V2 verificará el enlace antes del QR." : !m.sd ? "SD no disponible. Se usa memoria temporal." : "";
+        !m.rx ? "El receptor no respondió. El P4 verificará el enlace antes del QR." :
+        flash && m.flash === 0 ? "Flash no disponible. Las fotos se guardan solo en RAM hasta apagar el equipo." :
+        flash && m.flashErrors ? "Se detectaron errores de Flash. Revisá las fotos guardadas en el diagnóstico." : "";
       el("alert").textContent = warning; el("alert").hidden = !warning;
       review = data.review;
       el("review").hidden = !review;

@@ -4994,6 +4994,7 @@ app.get("/health", (req, res) => {
     ok: true,
     server: "DUAL_TIMERS_PREMIUM_BASIC",
     vendingProtocol: 2,
+    vendingPanel: "2.1",
     publicBaseUrl: PUBLIC_BASE_URL,
     redirectUri: REDIRECT_URI,
     mpClientId: Boolean(MP_CLIENT_ID),
